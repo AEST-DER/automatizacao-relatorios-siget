@@ -65,7 +65,8 @@ DATA_URL = (
     "/service_04d5deeeb44e4382a50837b642782982/FeatureServer/0/query"
 )
 
-
+dataAtual = datetime.now().strftime("%d/%m/%Y")
+textoDataAtual = f"Relatório gerado em {dataAtual}"
 
 
 def _df_vazio() -> pd.DataFrame:
@@ -639,6 +640,7 @@ def pdf_mensal(dados: DadosAgregados, ano: int, mes: int, diretorio_base: str) -
     titulo = cabecalho_der_mg(
         f'RELATÓRIO GERAL DE AÇÕES EDUCATIVAS — '
         f'<font color="#CC0000">{MESES_UP[mes]} / {ano}</font>'
+        f'<font color="#000000"> | {textoDataAtual}</font>'
     )
     criar_documento_pdf(caminho).build(construir_story_padrao(titulo, df_mensal, ano))
     return caminho
@@ -653,6 +655,8 @@ def pdf_acumulado(dados: DadosAgregados, ano: int, mes: int, diretorio_base: str
     titulo = cabecalho_der_mg(
         f'RELATORIO ACUMULADO DE AÇÕES EDUCATIVAS — '
         f'<font color="#CC0000">ACUMULADO {MESES_UP[1]} A {MESES_UP[mes]} / {ano}</font>'
+        f'<font color="#000000"> | {textoDataAtual}</font>'
+
     )
     criar_documento_pdf(caminho).build(construir_story_padrao(titulo, df_acumulado, ano))
     return caminho
@@ -670,6 +674,7 @@ def pdf_anual(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: 
     titulo = cabecalho_der_mg(
         f'RELATORIO ANUAL DE AÇÕES EDUCATIVAS — '
         f'<font color="#CC0000">{ano}</font>'
+        f'<font color="#000000"> | {textoDataAtual}</font>'
     )
     criar_documento_pdf(caminho).build(construir_story_padrao(titulo, df_anual, ano))
     return caminho
@@ -688,6 +693,7 @@ def pdf_metas(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: 
     titulo    = cabecalho_der_mg(
         f'ACOMPANHAMENTO DE METAS — '
         f'<font color="#CC0000">{ano} | META: {META_ANUAL} AÇÕES</font>'
+        f'<font color="#000000"> | {textoDataAtual}</font>'
     )
     story.append(titulo)
     story.append(Spacer(1, 5 * mm))
@@ -811,6 +817,7 @@ def pdf_regional(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_tem
         titulo = cabecalho_der_mg(
             f'RELATORIO DE AÇÕES EDUCATIVAS — '
             f'<font color="#CC0000">{MESES_UP[mes]} / {ano}</font>'
+            f'<font color="#000000"> | {textoDataAtual}</font>'
         )
         story.extend(construir_story_padrao(titulo, df_mensal, ano))
 
@@ -836,6 +843,7 @@ def pdf_sem_regional(dados: DadosAgregados, ano: int, diretorio_base: str, pasta
     titulo = cabecalho_der_mg(
         f'RELATORIO ANUAL SEM REGIONAL — '
         f'<font color="#CC0000">{ano}</font>'
+        f'<font color="#000000"> | {textoDataAtual}</font>'
     )
     criar_documento_pdf(caminho).build(construir_story_padrao(titulo, df_anual, ano))
     return caminho
@@ -1344,3 +1352,4 @@ def gerar_excel_mensal(dados: DadosAgregados, ano: int, mes: int, diretorio_base
     caminho      = os.path.join(pasta_mes, nome_arquivo)
     wb.save(caminho)
     return caminho
+
