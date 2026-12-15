@@ -187,7 +187,7 @@ def _padronizar_tipo_acao(valor: str) -> str:
         "exposicao":         "Exposição imersiva (simulação)",
         "intervencao_mobilizacao": "Intervenção/Mobilização",
         "stand_educativo_feira": "Stand Educativo/Feira",
-        "divulgacao": "Divulgação",
+        "divulgacao": "Divulgação <br/>(internet; mídias; redes sociais; faixas)",
         "reuniao": "Reunião",
         "transitolandia": "Transitolândia",
         "capacitacao_professores": "Capacitação de Professores",
