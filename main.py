@@ -1,12 +1,16 @@
+import html
 import os
 import tempfile
 import traceback
 from pathlib import Path
+from typing import Optional
+from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from gerarrelatorios import (
+    LISTA_URGS,
     MESES_PT,
     DadosAgregados,
     carregar_dados,
@@ -162,6 +166,13 @@ HTML_PAGE = """<!DOCTYPE html>
     letter-spacing: .07em;
     text-transform: uppercase;
     color: var(--label);
+  }
+
+  .label-optional {
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--muted);
   }
 
   select {
@@ -341,6 +352,14 @@ HTML_PAGE = """<!DOCTYPE html>
         </div>
 
         <div class="field full">
+          <label for="urg">URG <span class="label-optional">(opcional)</span></label>
+          <select id="urg" name="urg">
+            <option value="" selected>Todas as URGs (Geral)</option>
+            __URG_OPTIONS__
+          </select>
+        </div>
+
+        <div class="field full">
           <label for="tipo_relatorio">Tipo de Relatório</label>
           <select id="tipo_relatorio" name="tipo_relatorio">
             <option value="mensal">Mensal — ações do mês selecionado</option>
@@ -394,13 +413,18 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const ano  = document.getElementById('ano').value;
   const mes  = document.getElementById('mes').value;
+  const urg  = document.getElementById('urg').value;
   const tipo = document.getElementById('tipo_relatorio').value;
 
   btn.disabled = true;
   setStatus('loading', '<div class="spinner"></div>', 'Buscando dados e gerando relatório, aguarde…');
 
   try {
-    const body = new URLSearchParams({ ano, mes, tipo_relatorio: tipo });
+    const params = { ano, mes, tipo_relatorio: tipo };
+    if (urg) {
+      params.urg = urg;
+    }
+    const body = new URLSearchParams(params);
     const resp = await fetch('/gerar', { method: 'POST', body });
 
     if (!resp.ok) {
@@ -438,7 +462,13 @@ form.addEventListener('submit', async (e) => {
 </script>
 </body>
 </html>
-"""
+""".replace(
+    "__URG_OPTIONS__",
+    "\n            ".join(
+        f'<option value="{html.escape(u, quote=True)}">{html.escape(u)}</option>'
+        for u in LISTA_URGS
+    ),
+)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -448,26 +478,38 @@ async def index():
 
 @app.post("/gerar")
 async def gerar(
-    ano:             int  = Form(...),
-    mes:             int  = Form(..., ge=1, le=12),
-    tipo_relatorio:  str  = Form(...),
+    ano:             int           = Form(...),
+    mes:             int           = Form(..., ge=1, le=12),
+    tipo_relatorio:  str           = Form(...),
+    urg:             Optional[str] = Form(None),
 ):
     tipos_validos = {"mensal", "acumulado", "anual", "metas", "regional", "sem_regional", "excel"}
     if tipo_relatorio not in tipos_validos:
         return JSONResponse(status_code=400, content={"detail": f"Tipo '{tipo_relatorio}' inválido."})
 
+    urg_filtro = urg.strip() if urg and urg.strip() else None
+
     try:
         df    = carregar_dados()
-        dados = DadosAgregados(df)
+        dados = DadosAgregados(df, urg=urg_filtro)
 
-        df_verificacao = (
-            dados.get_mensal(ano, mes)
-            if tipo_relatorio in {"mensal", "acumulado", "excel"}
-            else dados.get_anual(ano)
-        )
+        if tipo_relatorio in {"mensal", "excel"}:
+            df_verificacao = dados.get_mensal(ano, mes)
+        elif tipo_relatorio == "acumulado":
+            df_verificacao = dados.get_acumulado(ano, mes)
+        else:
+            df_verificacao = dados.get_anual(ano)
+
         if df_verificacao.empty:
             nome_mes = MESES_PT.get(mes, str(mes))
-            return JSONResponse(status_code=404, content={"detail": f"Nenhum dado para {nome_mes}/{ano}."})
+            detalhe_urg = f" ({urg_filtro})" if urg_filtro else ""
+            if tipo_relatorio == "acumulado":
+                msg = f"Nenhum dado acumulado até {nome_mes}/{ano}{detalhe_urg}."
+            elif tipo_relatorio in {"mensal", "excel"}:
+                msg = f"Nenhum dado para {nome_mes}/{ano}{detalhe_urg}."
+            else:
+                msg = f"Nenhum dado para {ano}{detalhe_urg}."
+            return JSONResponse(status_code=404, content={"detail": msg})
 
         caminho = _gerar_relatorio(tipo_relatorio, dados, ano, mes, str(OUTPUT_DIR))
 
@@ -481,7 +523,7 @@ async def gerar(
             path=caminho,
             media_type=media_type,
             filename=nome_arquivo,
-            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{nome_arquivo}"},
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome_arquivo)}"},
         )
 
     except RuntimeError as e:

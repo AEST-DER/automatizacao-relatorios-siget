@@ -1,5 +1,7 @@
 from __future__ import annotations
 import os
+import re
+import unicodedata
 import zipfile
 import shutil
 from datetime import datetime, date
@@ -41,6 +43,49 @@ MESES_UP  = {k: v.upper() for k, v in MESES_PT.items()}
 MESES_ABV = {1: "Jan", 2: "Fev", 3: "Mar", 4: "Abr", 5: "Mai", 6: "Jun",
              7: "Jul", 8: "Ago", 9: "Set", 10: "Out", 11: "Nov", 12: "Dez"}
 
+LISTA_URGS: List[str] = [
+    "01ª URG - Belo Horizonte",
+    "02ª URG - Guanhães",
+    "03ª URG - Pará de Minas",
+    "04ª URG - Barbacena",
+    "05ª URG - Ubá",
+    "06ª URG - Montes Claros",
+    "07ª URG - Araxá",
+    "08ª URG - Diamantina",
+    "09ª URG - Curvelo",
+    "10ª URG - Varginha",
+    "11ª URG - Uberlândia",
+    "12ª URG - Itabira",
+    "13ª URG - Brasília de Minas",
+    "14ª URG - Patos de Minas",
+    "15ª URG - Poços de Caldas",
+    "16ª URG - Oliveira",
+    "17ª URG - Ponte Nova",
+    "18ª URG - Monte Carmelo",
+    "19ª URG - Itajubá",
+    "20ª URG - Formiga",
+    "21ª URG - Jequitinhonha",
+    "22ª URG - Araçuaí",
+    "23ª URG - Gov. Valadares",
+    "24ª URG - Passos",
+    "25ª URG - Uberaba",
+    "26ª URG - Paracatu",
+    "27ª URG - Pedra Azul",
+    "28ª URG - Teófilo Otoni",
+    "29ª URG - Manhumirim",
+    "30ª URG - Juiz de Fora",
+    "31ª URG - Ituiutaba",
+    "32ª URG - Janaúba",
+    "33ª URG - Pirapora",
+    "34ª URG - Salinas",
+    "35ª URG - Abaeté",
+    "36ª URG - Arinos",
+    "37ª URG - Januária",
+    "38ª URG - Capelinha",
+    "39ª URG - João Pinheiro",
+    "40ª URG - Cel. Fabriciano",
+]
+
 C_VERM  = colors.HexColor("#CC0000")
 C_VERDE = colors.HexColor("#1A7A1A")
 C_CAB   = colors.HexColor("#D9D9D9")
@@ -50,6 +95,8 @@ C_BRNC  = colors.white
 C_PRT   = colors.black
 
 load_dotenv()
+
+
 
 ARCGIS_USER = os.getenv("ARCGIS_USER")
 ARCGIS_PASS = os.getenv("ARCGIS_PASS")
@@ -218,22 +265,82 @@ def _extrair_regional(row: pd.Series) -> str:
 
 
 
+def _normalizar_texto_urg(valor: Any) -> str:
+    """Normaliza nome da URG/regional para comparação consistente."""
+    if valor is None or pd.isna(valor):
+        return ""
+    texto = str(valor).strip()
+    if not texto or texto.lower() in ("nan", "none"):
+        return ""
+    partes = texto.split(" - ")
+    if len(partes) == 2:
+        prefixo = re.sub(r"\s+urg\b", "", partes[0], flags=re.IGNORECASE).strip()
+        return f"{prefixo} - {partes[1].strip()}".lower()
+    return texto.lower()
+
+
+def _slug_urg(urg: Optional[str]) -> str:
+    """Gera sufixo seguro para nome de arquivo quando há filtro de URG."""
+    if not urg or not str(urg).strip():
+        return ""
+    normalizado = unicodedata.normalize("NFKD", str(urg).strip())
+    sem_acentos = normalizado.encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^A-Za-z0-9]+", "_", sem_acentos).strip("_")
+    return f"_{slug}" if slug else ""
+
+
+def _sufixo_titulo_urg(urg: Optional[str], html: bool = False) -> str:
+    """Retorna sufixo de título indicando a URG filtrada, ou string vazia se geral."""
+    if not urg or not str(urg).strip():
+        return ""
+    urg_limpa = str(urg).strip()
+    if html:
+        return f' — <font color="#CC0000">{urg_limpa}</font>'
+    return f" — {urg_limpa}"
+
+
+def filtrar_por_urg(df: pd.DataFrame, urg: Optional[str] = None) -> pd.DataFrame:
+    """Filtra o DataFrame por URG/Regional, quando informada (não obrigatório)."""
+    if not urg or not str(urg).strip() or df.empty:
+        return df.copy()
+    alvo = _normalizar_texto_urg(urg)
+    if not alvo:
+        return df.copy()
+
+    col_regional = (
+        df["regional"].apply(_normalizar_texto_urg)
+        if "regional" in df.columns
+        else pd.Series("", index=df.index)
+    )
+    col_reg_label = (
+        df["reg_label"].apply(_normalizar_texto_urg)
+        if "reg_label" in df.columns
+        else pd.Series("", index=df.index)
+    )
+    mascara = (col_regional == alvo) | (col_reg_label == alvo)
+    return df[mascara].reset_index(drop=True)
+
+
 def filtrar_por_periodo(df: pd.DataFrame, ano: Optional[int] = None,
-                        mes: Optional[int] = None) -> pd.DataFrame:
-    """Filtra o DataFrame por ano e/ou mês."""
+                        mes: Optional[int] = None,
+                        urg: Optional[str] = None) -> pd.DataFrame:
+    """Filtra o DataFrame por ano, mês e/ou URG."""
     df_f = df.copy()
     if ano is not None:
         df_f = df_f[df_f["ano"] == int(ano)]
     if mes is not None:
         df_f = df_f[df_f["mes"] == int(mes)]
+    if urg is not None and str(urg).strip():
+        df_f = filtrar_por_urg(df_f, urg)
     return df_f.reset_index(drop=True)
 
 
 class DadosAgregados:
    
 
-    def __init__(self, df: pd.DataFrame):
-        self.df_original    = df
+    def __init__(self, df: pd.DataFrame, urg: Optional[str] = None):
+        self.urg            = urg.strip() if urg and str(urg).strip() else None
+        self.df_original    = filtrar_por_urg(df, self.urg) if self.urg else df
         self._cache_mensal  = {}
         self._cache_anual   = {}
         self._cache_acumulado = {}
@@ -583,7 +690,7 @@ def grafico_barras_simples(totais: Dict, largura: int = 380, altura: int = 150) 
     bar_chart.categoryAxis.labels.fontSize = 7
     bar_chart.categoryAxis.labels.angle    = 15
     bar_chart.valueAxis.valueMin  = 0
-    bar_chart.valueAxis.valueMax  = max(valores) + max(valores) // 5 if valores else 10
+    bar_chart.valueAxis.valueMax  = max(valores) + max(1, max(valores) // 5) if valores else 10
     bar_chart.valueAxis.labels.fontSize = 7
     bar_chart.bars[0].fillColor = C_VERM
     desenho.add(bar_chart)
@@ -634,12 +741,13 @@ def criar_pasta_mes(base_dir: str, ano: int, mes: int) -> str:
 def pdf_mensal(dados: DadosAgregados, ano: int, mes: int, diretorio_base: str) -> str:
     df_mensal = dados.get_mensal(ano, mes)
     pasta_mes = criar_pasta_mes(diretorio_base, ano, mes)
-    nome_arquivo = f"Relatorio_Mensal_{MESES_PT[mes]}_{ano}.pdf"
+    nome_arquivo = f"Relatorio_Mensal_{MESES_PT[mes]}_{ano}{_slug_urg(dados.urg)}.pdf"
     caminho = os.path.join(pasta_mes, nome_arquivo)
 
     titulo = cabecalho_der_mg(
         f'RELATÓRIO GERAL DE AÇÕES EDUCATIVAS — '
         f'<font color="#CC0000">{MESES_UP[mes]} / {ano}</font>'
+        f'{_sufixo_titulo_urg(dados.urg, html=True)}'
         f'<font color="#000000"> | {textoDataAtual}</font>'
     )
     criar_documento_pdf(caminho).build(construir_story_padrao(titulo, df_mensal, ano))
@@ -649,12 +757,13 @@ def pdf_mensal(dados: DadosAgregados, ano: int, mes: int, diretorio_base: str) -
 def pdf_acumulado(dados: DadosAgregados, ano: int, mes: int, diretorio_base: str) -> str:
     df_acumulado = dados.get_acumulado(ano, mes)
     pasta_mes    = criar_pasta_mes(diretorio_base, ano, mes)
-    nome_arquivo = f"Relatorio_Acumulado_{ano}_{mes:02d}.pdf"
+    nome_arquivo = f"Relatorio_Acumulado_{ano}_{mes:02d}{_slug_urg(dados.urg)}.pdf"
     caminho      = os.path.join(pasta_mes, nome_arquivo)
 
     titulo = cabecalho_der_mg(
         f'RELATORIO ACUMULADO DE AÇÕES EDUCATIVAS — '
         f'<font color="#CC0000">ACUMULADO {MESES_UP[1]} A {MESES_UP[mes]} / {ano}</font>'
+        f'{_sufixo_titulo_urg(dados.urg, html=True)}'
         f'<font color="#000000"> | {textoDataAtual}</font>'
 
     )
@@ -664,16 +773,18 @@ def pdf_acumulado(dados: DadosAgregados, ano: int, mes: int, diretorio_base: str
 
 def pdf_anual(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: str = None) -> str:
     df_anual = dados.get_anual(ano)
+    nome_arquivo = f"Relatorio_Anual_{ano}{_slug_urg(dados.urg)}.pdf"
     if pasta_temp:
         os.makedirs(pasta_temp, exist_ok=True)
-        caminho = os.path.join(pasta_temp, f"Relatorio_Anual_{ano}.pdf")
+        caminho = os.path.join(pasta_temp, nome_arquivo)
     else:
-        caminho = os.path.join(diretorio_base, str(ano), f"Relatorio_Anual_{ano}.pdf")
+        caminho = os.path.join(diretorio_base, str(ano), nome_arquivo)
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
 
     titulo = cabecalho_der_mg(
         f'RELATORIO ANUAL DE AÇÕES EDUCATIVAS — '
         f'<font color="#CC0000">{ano}</font>'
+        f'{_sufixo_titulo_urg(dados.urg, html=True)}'
         f'<font color="#000000"> | {textoDataAtual}</font>'
     )
     criar_documento_pdf(caminho).build(construir_story_padrao(titulo, df_anual, ano))
@@ -681,11 +792,12 @@ def pdf_anual(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: 
 
 
 def pdf_metas(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: str = None) -> str:
+    nome_arquivo = f"Relatorio_Metas_{ano}{_slug_urg(dados.urg)}.pdf"
     if pasta_temp:
         os.makedirs(pasta_temp, exist_ok=True)
-        caminho = os.path.join(pasta_temp, f"Relatorio_Metas_{ano}.pdf")
+        caminho = os.path.join(pasta_temp, nome_arquivo)
     else:
-        caminho = os.path.join(diretorio_base, str(ano), f"Relatorio_Metas_{ano}.pdf")
+        caminho = os.path.join(diretorio_base, str(ano), nome_arquivo)
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
 
     documento = criar_documento_pdf(caminho)
@@ -693,6 +805,7 @@ def pdf_metas(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: 
     titulo    = cabecalho_der_mg(
         f'ACOMPANHAMENTO DE METAS — '
         f'<font color="#CC0000">{ano} | META: {META_ANUAL} AÇÕES</font>'
+        f'{_sufixo_titulo_urg(dados.urg, html=True)}'
         f'<font color="#000000"> | {textoDataAtual}</font>'
     )
     story.append(titulo)
@@ -796,11 +909,12 @@ def pdf_metas(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: 
 
 
 def pdf_regional(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: str = None) -> str:
+    nome_arquivo = f"Relatorio_Regional_{ano}{_slug_urg(dados.urg)}.pdf"
     if pasta_temp:
         os.makedirs(pasta_temp, exist_ok=True)
-        caminho = os.path.join(pasta_temp, f"Relatorio_Regional_{ano}.pdf")
+        caminho = os.path.join(pasta_temp, nome_arquivo)
     else:
-        caminho = os.path.join(diretorio_base, str(ano), f"Relatorio_Regional_{ano}.pdf")
+        caminho = os.path.join(diretorio_base, str(ano), nome_arquivo)
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
 
     documento = criar_documento_pdf(caminho)
@@ -817,6 +931,7 @@ def pdf_regional(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_tem
         titulo = cabecalho_der_mg(
             f'RELATORIO DE AÇÕES EDUCATIVAS — '
             f'<font color="#CC0000">{MESES_UP[mes]} / {ano}</font>'
+            f'{_sufixo_titulo_urg(dados.urg, html=True)}'
             f'<font color="#000000"> | {textoDataAtual}</font>'
         )
         story.extend(construir_story_padrao(titulo, df_mensal, ano))
@@ -832,17 +947,19 @@ def pdf_regional(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_tem
 def pdf_sem_regional(dados: DadosAgregados, ano: int, diretorio_base: str, pasta_temp: str = None) -> str:
     df_anual = dados.get_anual(ano).copy()
     df_anual["reg_label"] = "TOTAL GERAL"
+    nome_arquivo = f"Relatorio_SemRegional_{ano}{_slug_urg(dados.urg)}.pdf"
 
     if pasta_temp:
         os.makedirs(pasta_temp, exist_ok=True)
-        caminho = os.path.join(pasta_temp, f"Relatorio_SemRegional_{ano}.pdf")
+        caminho = os.path.join(pasta_temp, nome_arquivo)
     else:
-        caminho = os.path.join(diretorio_base, str(ano), f"Relatorio_SemRegional_{ano}.pdf")
+        caminho = os.path.join(diretorio_base, str(ano), nome_arquivo)
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
 
     titulo = cabecalho_der_mg(
         f'RELATORIO ANUAL SEM REGIONAL — '
         f'<font color="#CC0000">{ano}</font>'
+        f'{_sufixo_titulo_urg(dados.urg, html=True)}'
         f'<font color="#000000"> | {textoDataAtual}</font>'
     )
     criar_documento_pdf(caminho).build(construir_story_padrao(titulo, df_anual, ano))
@@ -885,7 +1002,7 @@ def _aba_mensal_excel(wb: Workbook, dados: DadosAgregados, ano: int, mes: int):
     ultima_col  = get_column_letter(num_cols)
     ws.merge_cells(f"A1:{ultima_col}1")
     cel = ws["A1"]
-    cel.value     = f"RELATORIO MENSAL — {MESES_UP.get(mes, mes)}/{ano}"
+    cel.value     = f"RELATORIO MENSAL — {MESES_UP.get(mes, mes)}/{ano}{_sufixo_titulo_urg(dados.urg)}"
     cel.font      = Font(bold=True, size=12, color="CC0000", name="Arial")
     cel.alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 22
@@ -1169,7 +1286,7 @@ def _aba_anual_excel(wb: Workbook, dados: DadosAgregados, ano: int):
     ws = wb.create_sheet("Anual por Mes")
     ws.merge_cells("A1:F1")
     cel = ws["A1"]
-    cel.value     = f"RELATORIO ANUAL — {ano}"
+    cel.value     = f"RELATORIO ANUAL — {ano}{_sufixo_titulo_urg(dados.urg)}"
     cel.font      = Font(bold=True, size=12, color="CC0000", name="Arial")
     cel.alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 22
@@ -1214,7 +1331,7 @@ def _aba_regional_excel(wb: Workbook, dados: DadosAgregados, ano: int):
     ws = wb.create_sheet("Por Regional")
     ws.merge_cells("A1:N1")
     cel = ws["A1"]
-    cel.value     = f"AÇÕES EDUCATIVAS POR REGIONAL — {ano}"
+    cel.value     = f"AÇÕES EDUCATIVAS POR REGIONAL — {ano}{_sufixo_titulo_urg(dados.urg)}"
     cel.font      = Font(bold=True, size=12, color="CC0000", name="Arial")
     cel.alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 22
@@ -1278,7 +1395,7 @@ def _aba_metas_excel(wb: Workbook, dados: DadosAgregados, ano: int):
     ws = wb.create_sheet("Metas")
     ws.merge_cells("A1:G1")
     cel = ws["A1"]
-    cel.value     = f"ACOMPANHAMENTO DE METAS — {ano} | META: {META_ANUAL} AÇÕES"
+    cel.value     = f"ACOMPANHAMENTO DE METAS — {ano} | META: {META_ANUAL} AÇÕES{_sufixo_titulo_urg(dados.urg)}"
     cel.font      = Font(bold=True, size=12, color="CC0000", name="Arial")
     cel.alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 22
@@ -1348,7 +1465,7 @@ def gerar_excel_mensal(dados: DadosAgregados, ano: int, mes: int, diretorio_base
     _aba_metas_excel(wb, dados, ano)
 
     pasta_mes    = criar_pasta_mes(diretorio_base, ano, mes)
-    nome_arquivo = f"Relatorios_DER_MG_{MESES_PT[mes]}_{ano}.xlsx"
+    nome_arquivo = f"Relatorios_DER_MG_{MESES_PT[mes]}_{ano}{_slug_urg(dados.urg)}.xlsx"
     caminho      = os.path.join(pasta_mes, nome_arquivo)
     wb.save(caminho)
     return caminho
